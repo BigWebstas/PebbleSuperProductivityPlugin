@@ -49,6 +49,7 @@
 <fieldset>
   <legend>Pebble timeline</legend>
   <label class="check"><input id="pinsTasks" type="checkbox"> Pins for timed tasks, with Done, In 1 hour, Next day and Start timer buttons</label>
+  <label class="check"><input id="notifyDue" type="checkbox"> Notify me when a timed task is due, with the same buttons</label>
   <label for="lead">Remind me before the due time</label>
   <select id="lead"><option value="0">At the due time</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select>
   <label for="habitTime">Habit reminder time (empty: off)</label>
@@ -120,6 +121,7 @@
     }
     el('priority').value = info.prefs.defaultPriority || 0;
     el('pinsTasks').checked = !!info.prefs.pinsTasks;
+    el('notifyDue').checked = !!info.prefs.notifyDue;
     el('lead').value = info.prefs.pinLeadMin || 0;
     el('habitTime').value = info.prefs.habitTime || '';
     renderTags(info.tags, info.prefs.defaultTagIds || []);
@@ -173,6 +175,7 @@
         defaultDue: el('due').value,
         defaultPriority: Number(el('priority').value) || 0,
         pinsTasks: el('pinsTasks').checked,
+        notifyDue: el('notifyDue').checked,
         pinLeadMin: Number(el('lead').value) || 0,
         habitTime: el('habitTime').value,
         defaultTagIds: chosenTags(),

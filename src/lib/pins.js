@@ -17,6 +17,9 @@ var HABIT_BUTTONS = 6;
 var ICON_REMINDER = 'system://images/NOTIFICATION_REMINDER';
 var ICON_GENERIC = 'system://images/NOTIFICATION_GENERIC';
 var PINS_KEY = 'sp_pins';
+var NOTIFIED_KEY = 'sp_notified';
+var DUE_WINDOW_MS = 15 * 60000;
+var MAX_DUE_NOTIFICATIONS = 3;
 
 function clip(s, n) {
   s = String(s);
@@ -128,6 +131,7 @@ function readKnown(storage) {
 // Inserts new or changed pins and deletes ones that no longer apply.
 // host: { insert(pin), remove(id) }.
 function syncPins(host, storage, state, prefs, now) {
+  if (prefs.notifyDue) notifyDue(host, storage, state, now);
   var known = readKnown(storage);
   if (!Object.keys(known).length && !prefs.pinsTasks && !prefs.habitTime) return { inserted: 0, removed: 0 };
   var desired = desiredPins(state, prefs, now);
@@ -149,6 +153,34 @@ function syncPins(host, storage, state, prefs, now) {
   });
   storage.setItem(PINS_KEY, JSON.stringify(next));
   return { inserted: inserted, removed: removed };
+}
+
+// Notifies once for each timed task that came due in the last 15 minutes, with
+// the same buttons as its pin. Nothing runs at the due time itself, so this
+// fires the next time the plugin runs; older ones are left to the pin.
+function notifyDue(host, storage, state, now) {
+  var seen;
+  try { seen = JSON.parse(storage.getItem(NOTIFIED_KEY)) || {}; } catch (e) { seen = {}; }
+  var open = {};
+  var fresh = [];
+  m.queryTasks(state, { view: 'open' }).tasks.forEach(function (t) {
+    if (!t.dueWithTime || (t.subTaskIds && t.subTaskIds.length)) return;
+    open[t.id] = t.dueWithTime;
+    if (seen[t.id] !== t.dueWithTime && t.dueWithTime <= now && t.dueWithTime >= now - DUE_WINDOW_MS) fresh.push(t);
+  });
+  fresh.sort(function (a, b) { return a.dueWithTime - b.dueWithTime; });
+  var next = {};
+  // Remember tasks that are still open, so finishing one and reopening it can notify again.
+  Object.keys(seen).forEach(function (id) { if (open[id] === seen[id]) next[id] = seen[id]; });
+  fresh.forEach(function (t, i) {
+    next[t.id] = t.dueWithTime;
+    if (i >= MAX_DUE_NOTIFICATIONS) return;
+    host.notify({
+      layout: { type: 'genericNotification', title: clip(t.title, 60), subtitle: 'Due now', body: m.projectName(state, t) || undefined, tinyIcon: ICON_REMINDER },
+      actions: taskButtons(t)
+    });
+  });
+  storage.setItem(NOTIFIED_KEY, JSON.stringify(next));
 }
 
 // A notification with its buttons on it. kind: tasks | habits.
@@ -178,4 +210,4 @@ function notification(state, kind, now) {
   };
 }
 
-module.exports = { desiredPins: desiredPins, syncPins: syncPins, notification: notification, PINS_KEY: PINS_KEY };
+module.exports = { notifyDue: notifyDue, NOTIFIED_KEY: NOTIFIED_KEY, desiredPins: desiredPins, syncPins: syncPins, notification: notification, PINS_KEY: PINS_KEY };

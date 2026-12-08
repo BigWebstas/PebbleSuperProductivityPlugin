@@ -69,6 +69,12 @@ The `notify` action shows a notification with buttons straight away: **Done**
 for each task due today or overdue (up to 5), or **Check** for each pending
 habit. Call it from a watchapp, or any other place that can run plugin actions.
 
+Turn on **Notify me when a timed task is due** to get a notification with the
+same four buttons for each timed task that came due in the last 15 minutes
+(at most 3 at a time, once per task). Nothing runs at the due time itself, so
+this fires on the plugin's next run, for example the next 60 second poll while
+a watchface is watching. The pin's own reminder still fires exactly on time.
+
 Pins are added, changed and removed when the plugin runs: after any action, when
 a source is read, and after a sync. The plugin has no background timer, so a pin
 for a task created on your computer shows up the next time something wakes the

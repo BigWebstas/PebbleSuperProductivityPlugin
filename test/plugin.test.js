@@ -271,6 +271,32 @@ test('a source poll picks up changes made elsewhere and wakes the other sources'
   assert.equal(phone.timeline.refreshed.length, 0);
 });
 
+test('a task that comes due while the plugin runs notifies once, with buttons', async () => {
+  const save = (prefs) => phone.config({ type: 'save', baseUrl: 'https://sync.example', password: PASSWORD, prefs });
+  await save({ notifyDue: true });
+  const at = (offsetMs) => new Date(Date.now() + offsetMs);
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = (d) => ({ due: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, time: `${pad(d.getHours())}:${pad(d.getMinutes())}` });
+  // Due two minutes ago (the minute is rounded down), one far in the future, one long past.
+  const recent = (await act('add_task', { title: 'Just due', ...stamp(at(-120000)) })).ops[0].entityId;
+  await act('add_task', { title: 'Later today', ...stamp(at(5 * 3600000)) });
+  await act('add_task', { title: 'Long overdue', ...stamp(at(-3 * 3600000)) });
+  const sent = phone.timeline.notifications.filter((n) => n.layout.title === 'Just due');
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].layout.subtitle, 'Due now');
+  assert.deepEqual(sent[0].actions.map((a) => a.action), ['complete_task', 'schedule_task', 'schedule_task', 'start_timer']);
+  assert.equal(sent[0].actions[0].args.task, recent);
+  assert.ok(!phone.timeline.notifications.some((n) => ['Later today', 'Long overdue'].includes(n.layout.title)));
+  // Running again does not repeat it.
+  await act('list_tasks');
+  await phone.source('tasks', 'today');
+  assert.equal(phone.timeline.notifications.filter((n) => n.layout.title === 'Just due').length, 1);
+  // Off means off.
+  await save({});
+  await act('add_task', { title: 'Quiet', ...stamp(at(-120000)) });
+  assert.ok(!phone.timeline.notifications.some((n) => n.layout.title === 'Quiet'));
+});
+
 test('sources return instances', async () => {
   const today = await phone.source('tasks', 'today');
   assert.ok(today.instances.some((i) => i.properties.name.shortText.text === 'From desktop'));
