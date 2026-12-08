@@ -1,0 +1,237 @@
+// End to end through the built script. One account is shared by the tests in
+// order, because each first sync costs real Argon2id time.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createServer, createPhone, seed } = require('./host.js');
+const { pluginBlock } = require('../scripts/manifest.js');
+
+const server = createServer();
+const desk = seed(server);
+const phone = createPhone(server, desk.crypto);
+
+// Runs an action that must succeed and returns its reply plus what it uploaded.
+async function act(name, args) {
+  const before = server.ops.length;
+  const reply = await phone.action(name, args);
+  assert.equal(reply.ok, true, name + ': ' + reply.message);
+  return { ...reply, ops: phone.uploaded(before) };
+}
+
+test('package.json matches the action and source definitions', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+  assert.deepEqual(pkg.pebble.plugin, JSON.parse(JSON.stringify(pluginBlock())));
+});
+
+test('before setup, actions ask for sign-in', async () => {
+  const reply = await phone.action('list_tasks');
+  assert.equal(reply.code, 'AUTH_REQUIRED');
+});
+
+test('a wrong password is reported and applies nothing', async () => {
+  const other = createPhone(server, desk.crypto);
+  const reply = await other.setUp({ password: 'wrong' });
+  assert.match(reply.error, /decrypt/);
+  assert.equal(other.local.getItem('sp_ready'), null);
+});
+
+test('settings-page sync, paged, without echoing secrets', async () => {
+  server.pageSize = 3;
+  const reply = await phone.setUp();
+  server.pageSize = 500;
+  assert.equal(reply.error, undefined);
+  assert.equal(reply.status.ready, true);
+  assert.equal(Object.keys(phone.state().task).length, 3);
+  assert.doesNotMatch(JSON.stringify(reply), /good-token|correct horse/);
+});
+
+test('listing: today, project, overdue, search', async () => {
+  assert.match((await act('list_tasks')).text, /^2 today tasks:\n(.*\n)?.*Write report/s);
+  assert.match((await act('list_tasks', { project: 'work' })).text, /Review report/);
+  assert.match((await act('list_tasks', { view: 'overdue' })).text, /1 overdue task:\n- Review report/);
+  assert.doesNotMatch((await act('list_tasks', { query: 'dishes' })).text, /report/);
+  assert.match((await act('list_projects')).text, /Work \(2 open\)/);
+  assert.match((await act('daily_summary')).text, /2 open today, 0 done, 1 overdue/);
+});
+
+test('add_task goes to the named project with tags, due time and estimate', async () => {
+  const { ops, text, refreshed } = await act('add_task', { title: 'Buy bulbs', project: 'home', tags: ['urgent'], due: 'tomorrow', time: '3pm', estimate_minutes: 15 });
+  assert.match(text, /to Home Chores, due tomorrow 15:00/);
+  assert.ok(refreshed.includes('tasks/today'));
+  assert.equal(ops.length, 1);
+  assert.equal(ops[0].actionType, '[Task Shared] addTask');
+  assert.equal(ops[0].isPayloadEncrypted, true);
+  const t = ops[0].data.task;
+  assert.deepEqual([t.projectId, t.tagIds, t.timeEstimate, t.dueDay], ['p-home', ['tag-urgent'], 900000, undefined]);
+  assert.equal(new Date(t.dueWithTime).getHours(), 15);
+});
+
+test('subtask, ambiguity, unknown names and missing arguments', async () => {
+  const sub = await act('add_task', { title: 'Outline', parent: 'write report' });
+  assert.equal(sub.ops[0].actionType, '[Task] Add SubTask');
+  assert.equal(sub.ops[0].data.parentId, 't-report');
+  const ambiguous = await phone.action('complete_task', { task: 'report' });
+  assert.equal(ambiguous.code, 'INVALID_ARGS');
+  assert.match(ambiguous.message, /Write report.*Review report|Review report.*Write report/);
+  assert.equal((await phone.action('add_task', { title: 'x', project: 'nope' })).code, 'INVALID_ARGS');
+  assert.equal((await phone.action('complete_task', {})).code, 'INVALID_ARGS');
+});
+
+test('complete, reopen, update', async () => {
+  const done = await act('complete_task', { task: 'wash' });
+  assert.equal(done.ops[0].data.task.changes.isDone, true);
+  assert.equal(phone.state().task['t-dishes'].isDone, true);
+  assert.equal((await act('complete_task', { task: 't-dishes' })).ops.length, 0);
+  await act('reopen_task', { task: 't-dishes' });
+  assert.equal(phone.state().task['t-dishes'].isDone, false);
+  await act('update_task', { task: 't-dishes', append_notes: 'use the blue sponge', deadline: '+2d' });
+  assert.equal(phone.state().task['t-dishes'].deadlineDay, desk.day(2));
+});
+
+test('schedule, move and tag use the upstream action shapes', async () => {
+  let r = await act('schedule_task', { task: 't-review', due: 'today' });
+  assert.deepEqual([r.ops[0].actionType, r.ops[0].entityIds], ['[Task Shared] planTasksForToday', ['t-review']]);
+  r = await act('schedule_task', { task: 't-review', due: '+3d' });
+  assert.deepEqual([r.ops[0].actionType, r.ops[0].entityType, r.ops[0].data.day], ['[Planner] Plan Task for Day', 'PLANNER', desk.day(3)]);
+  r = await act('schedule_task', { task: 't-review', due: 'none' });
+  assert.equal(r.ops[0].data.id, 't-review');
+  r = await act('move_task', { task: 'write report', project: 'home' });
+  assert.equal(r.ops[0].data.task.projectId, 'p-work', 'payload carries the task as it was');
+  assert.equal(r.ops[0].data.task.subTasks.length, 1);
+  assert.equal(r.ops[0].data.targetProjectId, 'p-home');
+  assert.equal((await phone.action('move_task', { task: 'write report', backlog: true })).code, 'INVALID_ARGS');
+  await act('move_task', { task: 'write report', project: 'work', backlog: true });
+  assert.equal(phone.state().task['t-report'].__inBacklog, true);
+  await act('tag_task', { task: 't-review', add: ['urgent'] });
+  assert.deepEqual(phone.state().task['t-review'].tagIds, ['tag-urgent']);
+});
+
+test('delete needs an exact name and sends the whole task', async () => {
+  assert.equal((await phone.action('delete_task', { task: 'wash' })).code, 'INVALID_ARGS');
+  const r = await act('delete_task', { task: 'Wash dishes' });
+  assert.deepEqual([r.ops[0].opType, r.ops[0].data.task.id, r.ops[0].data.task.projectId], ['DEL', 't-dishes', 'p-home']);
+  assert.equal(phone.state().task['t-dishes'], undefined);
+});
+
+test('habits: log, check, timed, uncheck, past days', async () => {
+  assert.match((await act('log_habit', { habit: 'water' })).text, /1 of 3/);
+  const checked = await act('check_habit', { habit: 'water' });
+  assert.equal(checked.ops[0].data.newVal, 3);
+  assert.deepEqual([...checked.refreshed], ['habits/habit']);
+  assert.match((await act('log_habit', { habit: 'reading', minutes: 25 })).text, /25m of 20m \(done\)/);
+  assert.match((await act('list_habits', { pending_only: true })).text, /All habits are done/);
+  const past = await act('check_habit', { habit: 'water', date: 'yesterday' });
+  assert.equal(past.ops[0].actionType, '[Simple Counter] Set SimpleCounter Counter For Date');
+  await act('uncheck_habit', { habit: 'water' });
+  assert.equal(phone.state().simpleCounter['h-water'].countOnDay[desk.day(0)], 0);
+});
+
+test('time spent is not counted twice when our own op syncs back', async () => {
+  await act('log_time', { task: 't-review', minutes: 10 });
+  await act('sync');
+  await act('sync');
+  assert.equal(phone.state().task['t-review'].timeSpent, 600000);
+});
+
+test('timer records elapsed time', async () => {
+  await act('start_timer', { task: 't-review' });
+  phone.local.setItem('sp_timer', JSON.stringify({ taskId: 't-review', since: Date.now() - 300000 }));
+  const r = await act('stop_timer');
+  assert.equal(r.ops[0].actionType, '[TimeTracking] Sync time spent');
+  assert.ok(r.ops[0].data.duration >= 300000);
+  assert.match((await act('stop_timer')).text, /No timer/);
+});
+
+test('reminder and note destinations', async () => {
+  const at = new Date(Date.now() + 86400000).toISOString();
+  const r = await act('create_reminder', { title: 'Call mum', due_iso: at, notify_before_ms: 600000, instanceId: 'p-home' });
+  assert.equal(r.ops[0].data.task.remindAt, Date.parse(at) - 600000);
+  const n = await act('create_note', { text: 'Idea', project: 'work' });
+  assert.deepEqual([n.ops[0].entityType, n.ops[0].data.note.projectId], ['NOTE', 'p-work']);
+});
+
+test('changes made elsewhere are picked up before acting', async () => {
+  desk.task('t-new', 'From desktop', 'p-work', { dueDay: desk.day(0) });
+  // Reads may reuse a copy under 30 s old.
+  assert.match((await act('list_tasks', { query: 'desktop' })).text, /No open tasks/);
+  phone.local.setItem('sp_synced_at', '0');
+  assert.match((await act('list_tasks', { query: 'desktop' })).text, /1 open task/);
+});
+
+test('offline changes are queued and sent in order', async () => {
+  server.offline = true;
+  const before = server.ops.length;
+  const first = await act('add_task', { title: 'Offline one' });
+  assert.match(first.text, /will upload when SuperSync is reachable/);
+  await act('complete_task', { task: 'Offline one' });
+  assert.equal(server.ops.length, before);
+  server.offline = false;
+  await act('sync');
+  assert.deepEqual(phone.uploaded(before).map((o) => o.opType), ['CRT', 'UPD']);
+});
+
+test('a rejected change is reported and not kept', async () => {
+  server.reject = 'CONFLICT_CONCURRENT';
+  const reply = await phone.action('complete_task', { task: 'From desktop' });
+  server.reject = null;
+  assert.equal(reply.ok, false);
+  assert.match(reply.message, /CONFLICT_CONCURRENT/);
+  assert.equal(phone.state().task['t-new'].isDone, false);
+});
+
+test('default tags and priority apply to new tasks and reminders', async () => {
+  const reply = await phone.config({
+    type: 'save', baseUrl: 'https://sync.example', password: 'correct horse',
+    prefs: { defaultPriority: 3, defaultTagIds: ['tag-urgent', 'tag-gone'] }
+  });
+  assert.equal(reply.error, undefined);
+  assert.equal(reply.status.ready, true, 'saving preferences keeps the synced cache');
+  assert.deepEqual(JSON.parse(JSON.stringify(reply.tags)), [{ id: 'tag-urgent', title: 'urgent' }]);
+  const added = async (name, args) => (await act(name, args)).ops[0].data.task;
+  let t = await added('add_task', { title: 'Defaulted' });
+  assert.deepEqual([t.priority, t.tagIds], [3, ['tag-urgent']]);
+  t = await added('create_reminder', { title: 'Reminded' });
+  assert.deepEqual([t.priority, t.tagIds], [3, ['tag-urgent']]);
+  t = await added('add_task', { title: 'Overridden', priority: 'low', tags: [] });
+  assert.deepEqual([t.priority, t.tagIds], [1, []]);
+  t = await added('add_task', { title: 'Plain', priority: 'none' });
+  assert.equal('priority' in t, false);
+  t = await added('add_task', { title: 'Child', parent: 'Defaulted' });
+  assert.deepEqual([t.priority, t.tagIds], [undefined, []]);
+  assert.match((await act('get_task', { task: 'Defaulted' })).text, /Priority: high/);
+  await act('update_task', { task: 'Defaulted', priority: 'medium' });
+  assert.match((await act('list_tasks', { query: 'Defaulted' })).text, /medium priority/);
+  assert.equal((await phone.action('add_task', { title: 'x', priority: 'urgent' })).code, 'INVALID_ARGS');
+});
+
+test('sources return instances', async () => {
+  const today = await phone.source('tasks', 'today');
+  assert.ok(today.instances.some((i) => i.properties.name.shortText.text === 'From desktop'));
+  assert.equal((await phone.source('habits', 'habit', { limit: 1 })).instances.length, 1);
+  assert.ok((await phone.source('tasks', 'summary')).instances[0].properties.open.numericValue.value >= 1);
+  assert.ok((await phone.source('reminders', 'list')).instances.some((i) => i.instanceId === 'INBOX_PROJECT'));
+  // The app shows "Connect" until it reads configured.boolean.value === true.
+  for (const category of ['reminders', 'notes']) {
+    assert.equal((await phone.source(category, 'configured')).instances[0].properties.configured.boolean.value, true);
+  }
+  assert.ok((await phone.source('projects', 'project')).instances.length);
+  assert.equal((await phone.source('nope', 'nope')).code, 'PLUGIN_UNAVAILABLE');
+});
+
+test('an action does not start a key derivation it cannot finish', async () => {
+  const other = require('../src/lib/vendor/supersync-client.js').createCrypto('correct horse');
+  server.add({
+    id: 'desk-newsalt', clientId: 'desktop2', opType: 'UPD', actionType: '[Task Shared] updateTask', entityType: 'TASK', entityId: 't-new',
+    payload: other.encrypt({ actionPayload: { task: { id: 't-new', changes: { title: 'Renamed' } } }, entityChanges: [] }),
+    isPayloadEncrypted: true, vectorClock: { desktop2: 1 }, timestamp: Date.now(), schemaVersion: 4
+  });
+  phone.local.setItem('sp_argon_ms', '60000');
+  phone.local.setItem('sp_synced_at', '0');
+  const slow = await act('list_tasks');
+  assert.match(slow.text, /may be out of date/);
+  assert.equal(phone.state().task['t-new'].title, 'From desktop');
+  await phone.config({ type: 'sync' });
+  assert.equal(phone.state().task['t-new'].title, 'Renamed');
+});

@@ -1,0 +1,126 @@
+// Plugin entry: wires the Pebble handlers to the engine. Every request is a
+// cold start, so nothing is kept between calls except what is in storage.
+'use strict';
+
+var engineLib = require('../lib/engine.js');
+var actions = require('../lib/actions.js');
+var sources = require('../lib/sources.js');
+var model = require('../lib/model.js');
+
+function env() {
+  return {
+    storage: localStorage,
+    secure: Pebble.secureStorage,
+    fetch: function (url, options) { return fetch(url, options); }
+  };
+}
+
+var ERROR_CODES = ['INVALID_ARGS', 'AUTH_REQUIRED', 'RATE_LIMITED', 'TIMEOUT', 'PERMISSION_DENIED', 'PLUGIN_UNAVAILABLE', 'INVALID_REQUEST'];
+function errorCode(e) { return ERROR_CODES.indexOf(e.code) !== -1 ? e.code : 'UNKNOWN'; }
+
+Pebble.registerActionHandler(async function (request, respond) {
+  try {
+    var engine = await engineLib.createEngine(env());
+    respond.ok(await actions.runAction(engine, request.action, request.args, localStorage));
+  } catch (e) {
+    console.warn(request.action + ' failed: ' + e.message);
+    respond.error(errorCode(e), e.message);
+  }
+});
+
+Pebble.registerSourceHandler(async function (request, respond) {
+  var source = sources.findSource(request.category, request.item);
+  if (!source) {
+    respond.error('PLUGIN_UNAVAILABLE');
+    return;
+  }
+  try {
+    if (source.configured) {
+      respond.data({ instances: [sources.configuredInstance(localStorage.getItem('sp_ready') === '1')] });
+      return;
+    }
+    var engine = await engineLib.createEngine(env());
+    await engine.refresh(8000, 60000);
+    var instances = source.instances(engine);
+    var limit = Math.min(200, request.limit || 50);
+    respond.data({
+      validUntilMs: Date.now() + source.interval * 1000,
+      instances: source.multiple ? instances.slice(0, limit) : instances
+    });
+  } catch (e) {
+    console.warn(request.category + '/' + request.item + ' failed: ' + e.message);
+    respond.error(errorCode(e), e.message);
+  }
+});
+
+// ---------------- settings page ----------------
+
+async function savedConfig() {
+  return JSON.parse((await Pebble.secureStorage.getItem('sp_config')) || 'null');
+}
+
+async function describe() {
+  var config = (await savedConfig()) || {};
+  var state = JSON.parse(localStorage.getItem('sp_state') || 'null') || {};
+  return {
+    // Secrets are never sent back to the page.
+    baseUrl: config.baseUrl || '',
+    hasToken: !!config.token,
+    hasPassword: !!config.password,
+    prefs: config.prefs || {},
+    projects: model.listProjects(Object.assign({ task: {}, project: {} }, state)).filter(function (p) { return p.id !== 'INBOX_PROJECT'; }),
+    tags: model.tags(Object.assign({ tag: {} }, state)).map(function (t) { return { id: t.id, title: t.title }; })
+      .sort(function (a, b) { return a.title.localeCompare(b.title); }),
+    status: {
+      ready: localStorage.getItem('sp_ready') === '1',
+      lastSeq: Number(localStorage.getItem('sp_last_seq') || 0),
+      syncedAt: Number(localStorage.getItem('sp_synced_at') || 0)
+    }
+  };
+}
+
+async function saveSettings(message) {
+  var old = (await savedConfig()) || {};
+  var baseUrl = String(message.baseUrl || '').trim().replace(/\/+$/, '');
+  if (baseUrl && !/^https?:\/\//i.test(baseUrl)) throw new Error('The server URL must start with https:// or http://');
+  var next = {
+    baseUrl: baseUrl,
+    token: String(message.token || '').trim() || old.token || '',
+    password: message.clearPassword ? '' : message.password || old.password || '',
+    prefs: message.prefs || old.prefs || {}
+  };
+  if (!next.token) throw new Error('An access token is required');
+  // A different account or key invalidates everything cached.
+  if (next.baseUrl !== old.baseUrl || next.password !== old.password || (message.token && next.token !== old.token)) {
+    await engineLib.resetCache(env());
+  }
+  await Pebble.secureStorage.setItem('sp_config', JSON.stringify(next));
+}
+
+// One slice of the sync, short enough that the page can show progress. The
+// page calls again until done.
+async function syncSlice() {
+  var engine = await engineLib.createEngine(env());
+  // Settings requests get 5 minutes, so key derivations may run however long
+  // they take; 10 s slices keep the progress line moving.
+  var result = await engine.pull(Date.now() + 10000, { allowDerive: true });
+  if (result.done) {
+    await engine.warmUp();
+    Pebble.refreshSources(sources.SOURCES.map(function (s) { return s.category + '/' + s.item; }));
+  }
+  return result;
+}
+
+Pebble.registerConfigHandler(async function (message, respond) {
+  try {
+    if (message.type === 'save') await saveSettings(message);
+    else if (message.type === 'forget') {
+      await engineLib.resetCache(env());
+      await Pebble.secureStorage.removeItem('sp_config');
+    } else if (message.type === 'resync') await engineLib.resetCache(env());
+    var extra = message.type === 'sync' ? { progress: await syncSlice() } : {};
+    respond(Object.assign(await describe(), extra));
+  } catch (e) {
+    respond({ error: e.message });
+  }
+});

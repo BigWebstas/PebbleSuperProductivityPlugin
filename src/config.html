@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Super Productivity</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.4 system-ui, sans-serif; margin: 16px; max-width: 520px; }
+  label { display: block; margin: 12px 0 4px; }
+  label.check { display: flex; gap: 8px; align-items: center; }
+  input:not([type=checkbox]), select { width: 100%; box-sizing: border-box; padding: 10px; font: inherit; }
+  fieldset { margin: 12px 0 4px; max-height: 12em; overflow-y: auto; }
+  fieldset label.check { margin: 4px 0; }
+  button { padding: 10px 16px; margin: 12px 8px 0 0; font: inherit; }
+  small { opacity: .7; display: block; }
+  h1 { display: flex; gap: 10px; align-items: center; font-size: 1.25rem; margin: 0; }
+  #status { margin: 16px 0; padding: 10px; border: 1px solid currentColor; border-radius: 6px; }
+</style>
+</head>
+<body>
+<h1>
+  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12.7 L12.1 21.9 L22 2 L11.4 16.8 Z"/></svg>
+  Super Productivity
+</h1>
+<div id="status" role="status">Connecting to the plugin...</div>
+
+<label for="baseUrl">SuperSync server URL</label>
+<input id="baseUrl" type="url" placeholder="https://sync.super-productivity.com">
+<label for="token">Access token</label>
+<input id="token" type="password" autocomplete="off">
+<small>Sign in on your SuperSync server's web page and copy the token.</small>
+<label for="password">Sync encryption password</label>
+<input id="password" type="password" autocomplete="off">
+<small>Leave empty if your sync is not encrypted.</small>
+<label class="check"><input id="clearPassword" type="checkbox"> Remove the saved password</label>
+
+<label for="project">Default project for new tasks</label>
+<select id="project"></select>
+<label for="priority">Default priority</label>
+<select id="priority">
+  <option value="0">None</option><option value="3">High</option><option value="2">Medium</option><option value="1">Low</option>
+</select>
+<fieldset>
+  <legend>Default tags</legend>
+  <div id="tags"></div>
+</fieldset>
+<small>Used for new tasks and reminders. Tags given in a request replace the default tags.</small>
+<label for="due">New tasks are planned for</label>
+<select id="due"><option value="today">Today</option><option value="none">No day</option></select>
+<label for="estimate">Default estimate (minutes)</label>
+<input id="estimate" type="number" min="0" max="10080" inputmode="numeric">
+
+<button id="save">Save and sync</button>
+<button id="sync">Sync now</button>
+<button id="resync">Clear cache and resync</button>
+<button id="forget">Disconnect</button>
+
+<script>
+(function () {
+  function el(id) { return document.getElementById(id); }
+  var buttons = ['save', 'sync', 'resync', 'forget'];
+  var busy = false;
+
+  // Chosen tags that are not listed (cache not synced yet) must survive a save.
+  var unlistedTags = [];
+
+  function renderTags(tags, chosen) {
+    var box = el('tags');
+    box.textContent = tags.length ? '' : 'No tags yet. They appear after the first sync.';
+    tags.forEach(function (t) {
+      var label = document.createElement('label');
+      label.className = 'check';
+      var input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = t.id;
+      input.checked = chosen.indexOf(t.id) !== -1;
+      label.append(input, document.createTextNode(t.title));
+      box.appendChild(label);
+    });
+    unlistedTags = chosen.filter(function (id) { return !tags.some(function (t) { return t.id === id; }); });
+  }
+
+  function chosenTags() {
+    return Array.from(el('tags').querySelectorAll('input:checked'), function (i) { return i.value; }).concat(unlistedTags);
+  }
+
+  function say(text) { el('status').textContent = text; }
+  function setBusy(b) {
+    busy = b;
+    buttons.forEach(function (id) { el(id).disabled = b; });
+  }
+
+  function render(info) {
+    el('baseUrl').value = info.baseUrl;
+    el('token').value = '';
+    el('password').value = '';
+    el('clearPassword').checked = false;
+    el('token').placeholder = info.hasToken ? 'saved (leave empty to keep)' : '';
+    el('password').placeholder = info.hasPassword ? 'saved (leave empty to keep)' : '';
+    var select = el('project');
+    select.textContent = '';
+    [{ id: 'INBOX_PROJECT', title: 'Inbox' }].concat(info.projects).forEach(function (p) {
+      select.appendChild(new Option(p.title, p.id));
+    });
+    var projectId = info.prefs.defaultProjectId || 'INBOX_PROJECT';
+    select.value = projectId;
+    if (select.value !== projectId) {
+      select.appendChild(new Option('Saved project (not synced yet)', projectId));
+      select.value = projectId;
+    }
+    el('priority').value = info.prefs.defaultPriority || 0;
+    renderTags(info.tags, info.prefs.defaultTagIds || []);
+    el('due').value = info.prefs.defaultDue || 'today';
+    el('estimate').value = info.prefs.defaultEstimateMin || 0;
+    var s = info.status;
+    say(!info.hasToken ? 'Not connected.'
+      : !s.ready ? 'Connected, first sync not finished. Tap "Sync now".'
+        : 'Synced' + (s.syncedAt ? ' ' + new Date(s.syncedAt).toLocaleString() : '') + '.');
+  }
+
+  async function ask(message) {
+    var reply = await Pebble.sendMessage('plugin', message);
+    if (!reply || reply.error) throw new Error((reply && reply.error) || 'The plugin did not answer');
+    return reply;
+  }
+
+  async function syncAll() {
+    var started = Date.now();
+    var info;
+    do {
+      info = await ask({ type: 'sync' });
+      var p = info.progress;
+      if (!p.done) {
+        say('Syncing: operation ' + p.seq + ' of ' + p.latest + ' (' + Math.round((Date.now() - started) / 1000) + ' s). Keep this page open.');
+        if (!p.applied) throw new Error('Sync made no progress; try again');
+      }
+    } while (!info.progress.done);
+    render(info);
+  }
+
+  function run(work) {
+    return async function () {
+      if (busy) return;
+      setBusy(true);
+      say('Working...');
+      try { await work(); } catch (e) { say('Error: ' + e.message); }
+      setBusy(false);
+    };
+  }
+
+  el('save').onclick = run(async function () {
+    await ask({
+      type: 'save',
+      baseUrl: el('baseUrl').value,
+      token: el('token').value,
+      password: el('password').value,
+      clearPassword: el('clearPassword').checked,
+      prefs: {
+        defaultProjectId: el('project').value || 'INBOX_PROJECT',
+        defaultDue: el('due').value,
+        defaultPriority: Number(el('priority').value) || 0,
+        defaultTagIds: chosenTags(),
+        defaultEstimateMin: Number(el('estimate').value) || 0
+      }
+    });
+    await syncAll();
+  });
+  el('sync').onclick = run(syncAll);
+  // Destructive buttons need a second tap (dialogs may be unavailable here).
+  function twice(id, work) {
+    var button = el(id), label = button.textContent, timer = null;
+    button.onclick = function () {
+      if (!timer) {
+        button.textContent = 'Tap again to confirm';
+        timer = setTimeout(function () { button.textContent = label; timer = null; }, 4000);
+        return;
+      }
+      clearTimeout(timer);
+      timer = null;
+      button.textContent = label;
+      run(work)();
+    };
+  }
+  twice('resync', async function () {
+    await ask({ type: 'resync' });
+    await syncAll();
+  });
+  twice('forget', async function () { render(await ask({ type: 'forget' })); });
+
+  setBusy(true);
+  Pebble.addEventListener('ready', async function () {
+    try { render(await ask({ type: 'status' })); } catch (e) { say('Error: ' + e.message); }
+    setBusy(false);
+  });
+})();
+</script>
+</body>
+</html>

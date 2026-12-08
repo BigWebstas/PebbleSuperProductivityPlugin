@@ -1,0 +1,958 @@
+{
+  "name": "super-productivity-plugin",
+  "author": "BW",
+  "version": "0.2.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "manifest": "node scripts/manifest.js",
+    "build": "node scripts/manifest.js && node scripts/bundle.js && python3 scripts/pack.py",
+    "test": "node --test test/*.test.js"
+  },
+  "pebble": {
+    "displayName": "Super Productivity",
+    "uuid": "afbb76c4-4fdc-4796-a02b-2a5a4550391d",
+    "sdkVersion": "3",
+    "projectType": "plugin",
+    "configPage": "src/config.html",
+    "usesPermissions": [
+      {
+        "name": "Internet",
+        "reason": "To reach your SuperSync server",
+        "required": true
+      },
+      {
+        "name": "LocalNetwork",
+        "reason": "Only if your SuperSync server is on your own network"
+      }
+    ],
+    "plugin": {
+      "description": "Tasks, projects and habits from your Super Productivity SuperSync server: list, add, schedule, complete, track time and check off habits.",
+      "script": "dist/plugin.js",
+      "definesPermissions": [
+        {
+          "name": "ReadTasks",
+          "label": "Read your tasks, projects and habits",
+          "kind": "read"
+        },
+        {
+          "name": "ChangeTasks",
+          "label": "Add and change tasks and habits",
+          "kind": "write"
+        },
+        {
+          "name": "DeleteTasks",
+          "label": "Delete tasks",
+          "kind": "dangerous"
+        }
+      ],
+      "sources": [
+        {
+          "category": "tasks",
+          "items": [
+            "today"
+          ],
+          "properties": {
+            "name": [
+              "shortText",
+              "longText"
+            ],
+            "project": [
+              "shortText"
+            ],
+            "due": [
+              "shortText",
+              "timestamp"
+            ],
+            "done": [
+              "boolean",
+              "shortText"
+            ],
+            "estimate": [
+              "shortText"
+            ]
+          },
+          "supportsMultiple": true,
+          "suggestedRefreshIntervalSec": 300,
+          "callerPermissions": [
+            "ReadTasks"
+          ]
+        },
+        {
+          "category": "tasks",
+          "items": [
+            "summary"
+          ],
+          "properties": {
+            "name": [
+              "shortText",
+              "longText"
+            ],
+            "open": [
+              "numericValue",
+              "shortText"
+            ],
+            "done": [
+              "numericValue",
+              "shortText"
+            ],
+            "overdue": [
+              "numericValue",
+              "shortText"
+            ]
+          },
+          "supportsMultiple": false,
+          "suggestedRefreshIntervalSec": 300,
+          "callerPermissions": [
+            "ReadTasks"
+          ]
+        },
+        {
+          "category": "habits",
+          "items": [
+            "habit"
+          ],
+          "properties": {
+            "name": [
+              "shortText",
+              "longText"
+            ],
+            "progress": [
+              "shortText",
+              "numericValue"
+            ],
+            "done": [
+              "boolean",
+              "shortText"
+            ],
+            "streak": [
+              "numericValue",
+              "shortText"
+            ]
+          },
+          "supportsMultiple": true,
+          "suggestedRefreshIntervalSec": 300,
+          "callerPermissions": [
+            "ReadTasks"
+          ]
+        },
+        {
+          "category": "projects",
+          "items": [
+            "project"
+          ],
+          "properties": {
+            "name": [
+              "shortText",
+              "longText"
+            ],
+            "open": [
+              "numericValue",
+              "shortText"
+            ]
+          },
+          "supportsMultiple": true,
+          "suggestedRefreshIntervalSec": 900,
+          "callerPermissions": [
+            "ReadTasks"
+          ]
+        },
+        {
+          "category": "reminders",
+          "items": [
+            "list"
+          ],
+          "properties": {
+            "name": [
+              "shortText"
+            ],
+            "destination": [
+              "shortText"
+            ]
+          },
+          "supportsMultiple": true,
+          "suggestedRefreshIntervalSec": 900,
+          "callerPermissions": []
+        },
+        {
+          "category": "reminders",
+          "items": [
+            "configured"
+          ],
+          "properties": {
+            "name": [
+              "shortText"
+            ],
+            "configured": [
+              "boolean",
+              "shortText"
+            ]
+          },
+          "supportsMultiple": false,
+          "suggestedRefreshIntervalSec": 60,
+          "callerPermissions": []
+        },
+        {
+          "category": "notes",
+          "items": [
+            "configured"
+          ],
+          "properties": {
+            "name": [
+              "shortText"
+            ],
+            "configured": [
+              "boolean",
+              "shortText"
+            ]
+          },
+          "supportsMultiple": false,
+          "suggestedRefreshIntervalSec": 60,
+          "callerPermissions": []
+        }
+      ],
+      "actions": [
+        {
+          "name": "list_tasks",
+          "description": "List tasks. With no arguments: today's open tasks. Filter by view, project, tag or search text.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "view": {
+                "type": "string",
+                "description": "today, overdue, upcoming, backlog, open (all unfinished) or done. Defaults to today, or open when filtering by project, tag or query.",
+                "enum": [
+                  "today",
+                  "overdue",
+                  "upcoming",
+                  "backlog",
+                  "open",
+                  "done"
+                ]
+              },
+              "project": {
+                "type": "string",
+                "description": "Project name or id. \"Inbox\" is the default project."
+              },
+              "tag": {
+                "type": "string",
+                "description": "Tag name or id."
+              },
+              "query": {
+                "type": "string",
+                "description": "Words to find in the title or notes."
+              },
+              "include_done": {
+                "type": "boolean",
+                "description": "Also show finished tasks."
+              },
+              "limit": {
+                "type": "number",
+                "description": "Maximum number of lines to return (default 15, max 50).",
+                "minimum": 1,
+                "maximum": 50
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ReadTasks"
+          ]
+        },
+        {
+          "name": "get_task",
+          "description": "Show one task's details: project, dates, time, tags, notes and subtasks.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "Task name (or part of it) or task id."
+              }
+            },
+            "required": [
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ReadTasks"
+          ]
+        },
+        {
+          "name": "list_projects",
+          "description": "List projects with their open task counts.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "number",
+                "description": "Maximum number of lines to return (default 15, max 50).",
+                "minimum": 1,
+                "maximum": 50
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ReadTasks"
+          ]
+        },
+        {
+          "name": "list_tags",
+          "description": "List tags.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ReadTasks"
+          ]
+        },
+        {
+          "name": "list_habits",
+          "description": "List habits with today's progress and streaks.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "pending_only": {
+                "type": "boolean",
+                "description": "Only habits not yet done today."
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ReadTasks"
+          ]
+        },
+        {
+          "name": "daily_summary",
+          "description": "Summarise today: open, done and overdue tasks, time worked, time left and habits.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ReadTasks"
+          ]
+        },
+        {
+          "name": "add_task",
+          "description": "Add a task or subtask, optionally to a specific project with tags, a due date and time, an estimate, a deadline and notes.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "Task title.",
+                "minLength": 1
+              },
+              "project": {
+                "type": "string",
+                "description": "Project name or id. \"Inbox\" is the default project."
+              },
+              "parent": {
+                "type": "string",
+                "description": "Make this a subtask of the named task."
+              },
+              "due": {
+                "type": "string",
+                "description": "Day to work on it: today, tomorrow, a weekday name, +3d, +2w or YYYY-MM-DD, or \"none\"."
+              },
+              "time": {
+                "type": "string",
+                "description": "Time of day for the due date, HH:MM or 3pm."
+              },
+              "deadline": {
+                "type": "string",
+                "description": "Deadline: today, tomorrow, a weekday name, +3d, +2w or YYYY-MM-DD."
+              },
+              "estimate_minutes": {
+                "type": "number",
+                "description": "Time estimate in minutes.",
+                "minimum": 0
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Existing tag names. Replaces the default tags."
+              },
+              "priority": {
+                "type": "string",
+                "description": "high, medium, low or none.",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low",
+                  "none"
+                ]
+              },
+              "notes": {
+                "type": "string",
+                "description": "Notes."
+              },
+              "backlog": {
+                "type": "boolean",
+                "description": "Put it in the project backlog."
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "complete_task",
+          "description": "Mark a task done.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "Task name (or part of it) or task id."
+              }
+            },
+            "required": [
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "reopen_task",
+          "description": "Mark a finished task as not done.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "Task name (or part of it) or task id."
+              }
+            },
+            "required": [
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "update_task",
+          "description": "Change a task's title, notes, priority, estimate or deadline.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "Task name (or part of it) or task id."
+              },
+              "title": {
+                "type": "string",
+                "description": "New title."
+              },
+              "notes": {
+                "type": "string",
+                "description": "Replace the notes."
+              },
+              "append_notes": {
+                "type": "string",
+                "description": "Add a line to the end of the notes."
+              },
+              "priority": {
+                "type": "string",
+                "description": "high, medium, low or none.",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low",
+                  "none"
+                ]
+              },
+              "estimate_minutes": {
+                "type": "number",
+                "description": "New time estimate in minutes.",
+                "minimum": 0
+              },
+              "deadline": {
+                "type": "string",
+                "description": "Deadline: today, tomorrow, a weekday name, +3d, +2w or YYYY-MM-DD, or \"none\" to clear."
+              }
+            },
+            "required": [
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "schedule_task",
+          "description": "Plan a task for a day (and optionally a time), or unschedule it.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "Task name (or part of it) or task id."
+              },
+              "due": {
+                "type": "string",
+                "description": "today, tomorrow, a weekday name, +3d, +2w or YYYY-MM-DD, or \"none\" to unschedule."
+              },
+              "time": {
+                "type": "string",
+                "description": "Time of day, HH:MM or 3pm."
+              }
+            },
+            "required": [
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "move_task",
+          "description": "Move a task to another project, or into or out of its project's backlog.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "Task name (or part of it) or task id."
+              },
+              "project": {
+                "type": "string",
+                "description": "Project name or id. \"Inbox\" is the default project."
+              },
+              "backlog": {
+                "type": "boolean",
+                "description": "true: move to the backlog. false: move out of it."
+              }
+            },
+            "required": [
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "tag_task",
+          "description": "Add or remove existing tags on a task.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "Task name (or part of it) or task id."
+              },
+              "add": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Tag names to add."
+              },
+              "remove": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Tag names to remove."
+              }
+            },
+            "required": [
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "log_time",
+          "description": "Add time worked to a task.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "Task name (or part of it) or task id."
+              },
+              "minutes": {
+                "type": "number",
+                "description": "Minutes worked.",
+                "exclusiveMinimum": 0
+              },
+              "date": {
+                "type": "string",
+                "description": "Day worked: today (default), yesterday or YYYY-MM-DD."
+              }
+            },
+            "required": [
+              "task",
+              "minutes"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "start_timer",
+          "description": "Start timing a task. A timer already running is stopped and its time saved.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "Task name (or part of it) or task id."
+              }
+            },
+            "required": [
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "stop_timer",
+          "description": "Stop the running timer and add its time to the task.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "delete_task",
+          "description": "Permanently delete a task and its subtasks. Needs the exact title or id.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "Exact task title or id."
+              }
+            },
+            "required": [
+              "task"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": true,
+          "requiresConfirmation": true,
+          "callerPermissions": [
+            "DeleteTasks"
+          ]
+        },
+        {
+          "name": "check_habit",
+          "description": "Mark a habit done for the day (raises it to its goal).",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "habit": {
+                "type": "string",
+                "description": "Habit name (or part of it) or habit id."
+              },
+              "date": {
+                "type": "string",
+                "description": "today (default), yesterday or YYYY-MM-DD."
+              }
+            },
+            "required": [
+              "habit"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "habits/habit"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "uncheck_habit",
+          "description": "Clear a habit's progress for the day.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "habit": {
+                "type": "string",
+                "description": "Habit name (or part of it) or habit id."
+              },
+              "date": {
+                "type": "string",
+                "description": "today (default), yesterday or YYYY-MM-DD."
+              }
+            },
+            "required": [
+              "habit"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "habits/habit"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "log_habit",
+          "description": "Count a habit: add (or subtract) an amount, or set an exact value. Timed habits use minutes.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "habit": {
+                "type": "string",
+                "description": "Habit name (or part of it) or habit id."
+              },
+              "amount": {
+                "type": "number",
+                "description": "Count to add; negative subtracts. Default 1."
+              },
+              "value": {
+                "type": "number",
+                "description": "Set the day's total to exactly this (a count, or minutes for timed habits).",
+                "minimum": 0
+              },
+              "minutes": {
+                "type": "number",
+                "description": "Minutes to add to a timed habit."
+              },
+              "date": {
+                "type": "string",
+                "description": "today (default), yesterday or YYYY-MM-DD."
+              }
+            },
+            "required": [
+              "habit"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "habits/habit"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "create_reminder",
+          "description": "Create a Super Productivity task with an optional due time and reminder. instanceId from reminders/list picks the project.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "description": "Reminder title.",
+                "minLength": 1
+              },
+              "due_iso": {
+                "type": "string",
+                "description": "Due instant, ISO-8601.",
+                "format": "date-time"
+              },
+              "timezone": {
+                "type": "string",
+                "description": "IANA time zone of due_iso."
+              },
+              "notify_before_ms": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Remind this long before the due time."
+              },
+              "instanceId": {
+                "type": "string",
+                "description": "Project id from reminders/list; omit for the default project."
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "reminders/list"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": []
+        },
+        {
+          "name": "create_note",
+          "description": "Save a note in Super Productivity, pinned to today, or in a project.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "Note text.",
+                "minLength": 1
+              },
+              "project": {
+                "type": "string",
+                "description": "Project name or id. \"Inbox\" is the default project."
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "notes/configured"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": []
+        },
+        {
+          "name": "sync",
+          "description": "Fetch the latest changes from SuperSync now and report sync status.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": [],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ReadTasks"
+          ]
+        }
+      ]
+    }
+  }
+}
