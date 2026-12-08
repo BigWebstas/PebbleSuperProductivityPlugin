@@ -255,6 +255,22 @@ test('timeline pins and notifications carry working buttons', async () => {
   await phone.config({ type: 'save', baseUrl: 'https://sync.example', password: PASSWORD, prefs: {} });
 });
 
+test('a source poll picks up changes made elsewhere and wakes the other sources', async () => {
+  phone.local.setItem('sp_synced_at', String(Date.now() - 120000));
+  desk.task('t-live', 'Added live', 'p-work', { dueDay: desk.day(0) });
+  phone.timeline.refreshed.length = 0;
+  const reply = await phone.source('tasks', 'today');
+  assert.ok(reply.ok);
+  assert.ok(phone.state().task['t-live'], 'the new task was pulled by the poll');
+  assert.equal(phone.timeline.refreshed.length, 1);
+  assert.ok(!phone.timeline.refreshed[0].includes('tasks/today'));
+  assert.ok(phone.timeline.refreshed[0].includes('habits/habit'));
+  // A poll right after finds nothing new and wakes nobody.
+  phone.timeline.refreshed.length = 0;
+  await phone.source('tasks', 'today');
+  assert.equal(phone.timeline.refreshed.length, 0);
+});
+
 test('sources return instances', async () => {
   const today = await phone.source('tasks', 'today');
   assert.ok(today.instances.some((i) => i.properties.name.shortText.text === 'From desktop'));

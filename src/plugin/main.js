@@ -24,6 +24,8 @@ var pinHost = {
   notify: function (notification) { Pebble.showNotification(notification); }
 };
 
+var LIVE_MAX_AGE_MS = 50000;
+
 var ERROR_CODES = ['INVALID_ARGS', 'AUTH_REQUIRED', 'RATE_LIMITED', 'TIMEOUT', 'PERMISSION_DENIED', 'PLUGIN_UNAVAILABLE', 'INVALID_REQUEST'];
 function errorCode(e) { return ERROR_CODES.indexOf(e.code) !== -1 ? e.code : 'UNKNOWN'; }
 
@@ -49,7 +51,14 @@ Pebble.registerSourceHandler(async function (request, respond) {
       return;
     }
     var engine = await engineLib.createEngine(env());
-    await engine.refresh(8000, 60000);
+    // The app polls a source at its interval while something watches it, so
+    // every poll checks the server (a request for new ops is small).
+    var fresh = await engine.refresh(8000, LIVE_MAX_AGE_MS);
+    if (fresh.applied > 0) {
+      // Changes arrived: wake the other sources now instead of at their next poll.
+      var self = request.category + '/' + request.item;
+      Pebble.refreshSources(sources.SOURCES.map(function (s) { return s.category + '/' + s.item; }).filter(function (k) { return k !== self; }));
+    }
     var instances = source.instances(engine);
     try { pins.syncPins(pinHost, localStorage, engine.state, engine.prefs, Date.now()); } catch (e) { console.warn('pin sync failed: ' + e.message); }
     var limit = Math.min(200, request.limit || 50);

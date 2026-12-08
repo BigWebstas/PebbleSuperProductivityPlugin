@@ -210,10 +210,12 @@ async function createEngine(env) {
     var deadline = now() + budgetMs;
     var age = now() - parseInt(storage.getItem('sp_synced_at') || '0', 10);
     var stale = null;
+    var applied = 0;
     try {
       await flushQueue(deadline);
       if (!isReady() || age >= (maxAgeMs || 0)) {
         var result = await pull(deadline);
+        applied = result.applied;
         if (!result.done) stale = 'still catching up';
       }
     } catch (e) {
@@ -224,7 +226,7 @@ async function createEngine(env) {
     if (!isReady()) {
       throw apiLib.SyncError('First sync is not finished: open the plugin settings and tap Sync now' + (stale ? ' (' + stale + ')' : ''), 'PLUGIN_UNAVAILABLE');
     }
-    return { stale: stale };
+    return { stale: stale, applied: applied };
   }
 
   // changes: [{ actionType, opType, entityType, entityId, entityIds?, actionPayload }]

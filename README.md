@@ -91,6 +91,17 @@ console.log(reply.ok ? reply.text : reply.message);
 `tasks/today`, `tasks/summary`, `habits/habit`, `projects/project`,
 `reminders/list`, `reminders/configured`, `notes/configured`.
 
+## Live sync
+
+The Pebble app has no push channel or background timer for plugins. It polls a
+source at its declared interval while something is watching it, such as a
+watchface or complication that uses the plugin's data. The task, habit and
+summary sources now poll every 60 seconds, and each poll asks the server for
+new changes. When a poll finds changes made elsewhere, the plugin also wakes
+the other sources straight away and updates the timeline pins. With nothing
+watching, nothing polls: the plugin updates when an action runs or you open
+its settings.
+
 ## Limits
 
 - The Pebble app gives each request 20 seconds and starts the plugin from

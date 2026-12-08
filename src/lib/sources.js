@@ -20,7 +20,7 @@ function projectInstances(state, props) {
 
 var SOURCES = [
   {
-    category: 'tasks', item: 'today', multiple: true, interval: 300, permission: 'ReadTasks',
+    category: 'tasks', item: 'today', multiple: true, interval: 60, permission: 'ReadTasks',
     properties: { name: ['shortText', 'longText'], project: ['shortText'], due: ['shortText', 'timestamp'], done: ['boolean', 'shortText'], estimate: ['shortText'] },
     instances: function (engine) {
       var s = engine.state;
@@ -36,7 +36,7 @@ var SOURCES = [
     }
   },
   {
-    category: 'tasks', item: 'summary', multiple: false, interval: 300, permission: 'ReadTasks',
+    category: 'tasks', item: 'summary', multiple: false, interval: 60, permission: 'ReadTasks',
     properties: { name: ['shortText', 'longText'], open: ['numericValue', 'shortText'], done: ['numericValue', 'shortText'], overdue: ['numericValue', 'shortText'] },
     instances: function (engine) {
       var s = m.summary(engine.state);
@@ -52,7 +52,7 @@ var SOURCES = [
     }
   },
   {
-    category: 'habits', item: 'habit', multiple: true, interval: 300, permission: 'ReadTasks',
+    category: 'habits', item: 'habit', multiple: true, interval: 60, permission: 'ReadTasks',
     properties: { name: ['shortText', 'longText'], progress: ['shortText', 'numericValue'], done: ['boolean', 'shortText'], streak: ['numericValue', 'shortText'] },
     instances: function (engine) {
       return m.listHabits(engine.state).map(function (h) {

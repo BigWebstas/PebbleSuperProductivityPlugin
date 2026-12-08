@@ -100,7 +100,7 @@ function createPhone(server, crypto) {
   };
   const logs = [];
   // What the plugin asked the Pebble app to show, checked like the app does.
-  const timeline = { pins: {}, notifications: [], deleted: [] };
+  const timeline = { pins: {}, notifications: [], deleted: [], refreshed: [] };
   const KNOWN_ACTIONS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).pebble.plugin.actions.map((a) => a.name);
 
   function checkLayout(layout, types) {
@@ -129,7 +129,7 @@ function createPhone(server, crypto) {
       console: { log: (...a) => logs.push(a.join(' ')), warn: (...a) => logs.push(a.join(' ')), error: (...a) => logs.push(a.join(' ')) },
       Pebble: {
         secureStorage: secure,
-        refreshSources: () => {},
+        refreshSources: (keys) => { timeline.refreshed.push(keys); },
         insertTimelinePin: (value) => {
           const pin = parse(value);
           if (typeof pin.id !== 'string' || Number.isNaN(Date.parse(pin.time))) throw new Error('bad pin id/time');
