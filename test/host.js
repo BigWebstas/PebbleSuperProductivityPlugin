@@ -2,6 +2,8 @@
 // phone, every request evaluates the bundled script in a fresh context; only
 // localStorage and secureStorage survive.
 'use strict';
+const path = require('node:path');
+const fs = require('node:fs');
 const vm = require('node:vm');
 const { bundle } = require('../scripts/bundle.js');
 const supersync = require('../src/lib/vendor/supersync-client.js');
@@ -97,6 +99,27 @@ function createPhone(server, crypto) {
     removeItem: async (k) => { secureMap.removeItem(k); }
   };
   const logs = [];
+  // What the plugin asked the Pebble app to show, checked like the app does.
+  const timeline = { pins: {}, notifications: [], deleted: [] };
+  const KNOWN_ACTIONS = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).pebble.plugin.actions.map((a) => a.name);
+
+  function checkLayout(layout, types) {
+    if (!types.includes(layout.type)) throw new Error('bad layout type ' + layout.type);
+    for (const key of ['title', 'subtitle', 'body', 'tinyIcon']) {
+      if (layout[key] !== undefined && typeof layout[key] !== 'string') throw new Error(key + ' must be a string');
+    }
+    if (layout.tinyIcon && !layout.tinyIcon.startsWith('system://images/')) throw new Error('bad icon');
+  }
+  function checkActions(actions) {
+    for (const a of actions || []) {
+      if (a.type !== 'pluginAction' || typeof a.title !== 'string' || !a.title) throw new Error('bad action ' + JSON.stringify(a));
+      if (!KNOWN_ACTIONS.includes(a.action)) throw new Error('unknown plugin action ' + a.action);
+      if (a.args === null || typeof a.args !== 'object' || Array.isArray(a.args)) throw new Error('args must be an object');
+    }
+  }
+  function parse(value) {
+    return JSON.parse(typeof value === 'string' ? value : JSON.stringify(value));
+  }
 
   function boot() {
     const handlers = {};
@@ -107,6 +130,24 @@ function createPhone(server, crypto) {
       Pebble: {
         secureStorage: secure,
         refreshSources: () => {},
+        insertTimelinePin: (value) => {
+          const pin = parse(value);
+          if (typeof pin.id !== 'string' || Number.isNaN(Date.parse(pin.time))) throw new Error('bad pin id/time');
+          checkLayout(pin.layout, ['genericPin']);
+          checkActions(pin.actions);
+          for (const r of pin.reminders || []) {
+            if (Number.isNaN(Date.parse(r.time))) throw new Error('bad reminder time');
+            checkLayout(r.layout, ['genericReminder']);
+          }
+          timeline.pins[pin.id] = pin;
+        },
+        deleteTimelinePin: (id) => { delete timeline.pins[String(id)]; timeline.deleted.push(String(id)); },
+        showNotification: (value) => {
+          const n = parse(value);
+          checkLayout(n.layout, ['genericNotification', 'commNotification']);
+          checkActions(n.actions);
+          timeline.notifications.push(n);
+        },
         registerActionHandler: (f) => { handlers.action = f; },
         registerSourceHandler: (f) => { handlers.source = f; },
         registerConfigHandler: (f) => { handlers.config = f; }
@@ -138,6 +179,7 @@ function createPhone(server, crypto) {
     local,
     secureMap,
     logs,
+    timeline,
     action: (action, args) => dispatch('action', { action, args: args || {} }),
     source: (category, item, extra) => dispatch('source', { category, item, ...extra }),
     config: (message) => new Promise((resolve) => boot().config(message, resolve)),

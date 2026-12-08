@@ -318,7 +318,7 @@ async function createEngine(env) {
 
 // Forgets everything synced from the account (credentials are the caller's).
 async function resetCache(env) {
-  ['sp_state', 'sp_last_seq', 'sp_ready', 'sp_synced_at', 'sp_clock', 'sp_encrypt_salt', 'sp_argon_ms', 'sp_timer', 'sp_own_ops', opQueue.STORAGE_KEY]
+  ['sp_state', 'sp_last_seq', 'sp_ready', 'sp_synced_at', 'sp_clock', 'sp_encrypt_salt', 'sp_argon_ms', 'sp_timer', 'sp_own_ops', 'sp_pins', opQueue.STORAGE_KEY]
     .forEach(function (k) { env.storage.removeItem(k); });
   await env.secure.removeItem('sp_keys');
 }

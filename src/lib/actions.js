@@ -9,6 +9,7 @@
 
 var m = require('./model.js');
 var store = require('./vendor/task-store.js');
+var pins = require('./pins.js');
 
 var TASK_SOURCES = ['tasks/today', 'tasks/summary', 'projects/project'];
 var HABIT_SOURCES = ['habits/habit'];
@@ -607,6 +608,19 @@ var ACTIONS = [
     }
   },
 
+  // ---- notifications ----
+  {
+    name: 'notify', permission: READ, readOnly: true, needsHost: true,
+    description: 'Show a notification on the watch with buttons: tasks due today or overdue (Done) or habits still to do (Check).',
+    parameters: params({ kind: str('tasks (default) or habits.', { enum: ['tasks', 'habits'] }) }),
+    run: function (engine, a, storage, host) {
+      var n = pins.notification(engine.state, a.kind || 'tasks', Date.now());
+      if (!n) return { text: a.kind === 'habits' ? 'No habits left to do' : 'No tasks due' };
+      host.notify(n.notification);
+      return { text: 'Notification sent with ' + n.buttons + ' button' + (n.buttons === 1 ? '' : 's') };
+    }
+  },
+
   // ---- maintenance ----
   {
     name: 'sync', permission: READ, readOnly: true, forceSync: true,
@@ -630,7 +644,7 @@ function refreshedFor(action) {
 }
 
 // Runs one action against a live engine. Returns { text, refreshed }.
-async function runAction(engine, name, args, storage) {
+async function runAction(engine, name, args, storage, host) {
   var action = ACTIONS.filter(function (x) { return x.name === name; })[0];
   if (!action) throw m.InputError('Unknown action ' + name);
   var a = args || {};
@@ -640,7 +654,8 @@ async function runAction(engine, name, args, storage) {
   // Writes always pull first so they act on current data; reads accept a copy
   // under 30 s old. 8 s leaves room to upload inside the host's 20 s limit.
   var sync = await engine.refresh(action.forceSync ? 15000 : 8000, action.readOnly && !action.forceSync ? 30000 : 0);
-  var result = action.run(engine, a, storage);
+  if (action.needsHost && !(host && host.notify)) throw m.InputError('Notifications are not available here');
+  var result = action.run(engine, a, storage, host);
   var queued = false;
   if (result.changes && result.changes.length) queued = (await engine.commit(result.changes)).queued;
   if (result.after) result.after();
@@ -649,6 +664,10 @@ async function runAction(engine, name, args, storage) {
   if (queued) text += ' (saved on the phone; will upload when SuperSync is reachable)';
   if (sync.stale) text += ' (data may be out of date: ' + sync.stale + ')';
   var changed = (result.changes && result.changes.length) || action.forceSync;
+  // Keep timeline pins in step with what just changed.
+  if (host && host.insert) {
+    try { pins.syncPins(host, storage, engine.state, engine.prefs, Date.now()); } catch (e) { console.warn('pin sync failed: ' + e.message); }
+  }
   return { text: text, refreshed: changed ? refreshedFor(action) : [] };
 }
 

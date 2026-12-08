@@ -1,7 +1,7 @@
 {
   "name": "super-productivity-plugin",
   "author": "BW",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "license": "GPL-3.0-only",
   "scripts": {
@@ -24,6 +24,14 @@
       {
         "name": "LocalNetwork",
         "reason": "Only if your SuperSync server is on your own network"
+      },
+      {
+        "name": "Timeline",
+        "reason": "To add pins for due tasks and habits with action buttons"
+      },
+      {
+        "name": "ShowNotifications",
+        "reason": "To show task and habit notifications with buttons"
       }
     ],
     "plugin": {
@@ -933,6 +941,33 @@
           "destructive": false,
           "requiresConfirmation": false,
           "callerPermissions": []
+        },
+        {
+          "name": "notify",
+          "description": "Show a notification on the watch with buttons: tasks due today or overdue (Done) or habits still to do (Check).",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "tasks (default) or habits.",
+                "enum": [
+                  "tasks",
+                  "habits"
+                ]
+              }
+            },
+            "required": [],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ReadTasks"
+          ]
         },
         {
           "name": "sync",

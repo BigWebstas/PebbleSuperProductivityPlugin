@@ -46,6 +46,15 @@
   <div id="tags"></div>
 </fieldset>
 <small>Used for new tasks and reminders. Tags given in a request replace the default tags.</small>
+<fieldset>
+  <legend>Pebble timeline</legend>
+  <label class="check"><input id="pinsTasks" type="checkbox"> Pins for timed tasks, with Done, In 1 hour, Next day and Start timer buttons</label>
+  <label for="lead">Remind me before the due time</label>
+  <select id="lead"><option value="0">At the due time</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select>
+  <label for="habitTime">Habit reminder time (empty: off)</label>
+  <input id="habitTime" type="time">
+</fieldset>
+<small>Open a reminder's More to reach the buttons. Pins update when the plugin next runs, for example when a watchface refreshes it or a task changes.</small>
 <label for="due">New tasks are planned for</label>
 <select id="due"><option value="today">Today</option><option value="none">No day</option></select>
 <label for="estimate">Default estimate (minutes)</label>
@@ -110,6 +119,9 @@
       select.value = projectId;
     }
     el('priority').value = info.prefs.defaultPriority || 0;
+    el('pinsTasks').checked = !!info.prefs.pinsTasks;
+    el('lead').value = info.prefs.pinLeadMin || 0;
+    el('habitTime').value = info.prefs.habitTime || '';
     renderTags(info.tags, info.prefs.defaultTagIds || []);
     el('due').value = info.prefs.defaultDue || 'today';
     el('estimate').value = info.prefs.defaultEstimateMin || 0;
@@ -160,6 +172,9 @@
         defaultProjectId: el('project').value || 'INBOX_PROJECT',
         defaultDue: el('due').value,
         defaultPriority: Number(el('priority').value) || 0,
+        pinsTasks: el('pinsTasks').checked,
+        pinLeadMin: Number(el('lead').value) || 0,
+        habitTime: el('habitTime').value,
         defaultTagIds: chosenTags(),
         defaultEstimateMin: Number(el('estimate').value) || 0
       }

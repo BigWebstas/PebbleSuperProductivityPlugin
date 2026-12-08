@@ -6,6 +6,7 @@ var engineLib = require('../lib/engine.js');
 var actions = require('../lib/actions.js');
 var sources = require('../lib/sources.js');
 var model = require('../lib/model.js');
+var pins = require('../lib/pins.js');
 
 function env() {
   return {
@@ -15,13 +16,21 @@ function env() {
   };
 }
 
+// Timeline pins and notifications; each call is a request to the Pebble app,
+// which checks the plugin's Timeline / ShowNotifications permissions.
+var pinHost = {
+  insert: function (pin) { Pebble.insertTimelinePin(pin); },
+  remove: function (id) { Pebble.deleteTimelinePin(id); },
+  notify: function (notification) { Pebble.showNotification(notification); }
+};
+
 var ERROR_CODES = ['INVALID_ARGS', 'AUTH_REQUIRED', 'RATE_LIMITED', 'TIMEOUT', 'PERMISSION_DENIED', 'PLUGIN_UNAVAILABLE', 'INVALID_REQUEST'];
 function errorCode(e) { return ERROR_CODES.indexOf(e.code) !== -1 ? e.code : 'UNKNOWN'; }
 
 Pebble.registerActionHandler(async function (request, respond) {
   try {
     var engine = await engineLib.createEngine(env());
-    respond.ok(await actions.runAction(engine, request.action, request.args, localStorage));
+    respond.ok(await actions.runAction(engine, request.action, request.args, localStorage, pinHost));
   } catch (e) {
     console.warn(request.action + ' failed: ' + e.message);
     respond.error(errorCode(e), e.message);
@@ -42,6 +51,7 @@ Pebble.registerSourceHandler(async function (request, respond) {
     var engine = await engineLib.createEngine(env());
     await engine.refresh(8000, 60000);
     var instances = source.instances(engine);
+    try { pins.syncPins(pinHost, localStorage, engine.state, engine.prefs, Date.now()); } catch (e) { console.warn('pin sync failed: ' + e.message); }
     var limit = Math.min(200, request.limit || 50);
     respond.data({
       validUntilMs: Date.now() + source.interval * 1000,
@@ -106,6 +116,7 @@ async function syncSlice() {
   var result = await engine.pull(Date.now() + 10000, { allowDerive: true });
   if (result.done) {
     await engine.warmUp();
+    pins.syncPins(pinHost, localStorage, engine.state, engine.prefs, Date.now());
     Pebble.refreshSources(sources.SOURCES.map(function (s) { return s.category + '/' + s.item; }));
   }
   return result;
@@ -113,7 +124,11 @@ async function syncSlice() {
 
 Pebble.registerConfigHandler(async function (message, respond) {
   try {
-    if (message.type === 'save') await saveSettings(message);
+    if (message.type === 'save') {
+      await saveSettings(message);
+      // New settings: send every pin again.
+      localStorage.removeItem(pins.PINS_KEY);
+    }
     else if (message.type === 'forget') {
       await engineLib.resetCache(env());
       await Pebble.secureStorage.removeItem('sp_config');

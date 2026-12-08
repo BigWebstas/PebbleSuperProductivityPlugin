@@ -71,6 +71,10 @@ function findHabit(state, ref) { return resolve(habits(state), ref, 'habit'); }
 
 function pad(n) { return n < 10 ? '0' + n : String(n); }
 function dayStr(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function timeStr(ms) {
+  var d = new Date(ms);
+  return pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
 function dayDate(s) {
   var p = s.split('-');
   return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12);
@@ -264,6 +268,8 @@ module.exports = {
   findTask: findTask,
   findHabit: findHabit,
   tags: tags,
+  dayStr: dayStr,
+  timeStr: timeStr,
   parseDay: parseDay,
   parseTime: parseTime,
   taskDay: taskDay,

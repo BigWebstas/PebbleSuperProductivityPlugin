@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { createServer, createPhone, seed } = require('./host.js');
+const { createServer, createPhone, seed, PASSWORD } = require('./host.js');
 const { pluginBlock } = require('../scripts/manifest.js');
 
 const server = createServer();
@@ -204,6 +204,55 @@ test('default tags and priority apply to new tasks and reminders', async () => {
   await act('update_task', { task: 'Defaulted', priority: 'medium' });
   assert.match((await act('list_tasks', { query: 'Defaulted' })).text, /medium priority/);
   assert.equal((await phone.action('add_task', { title: 'x', priority: 'urgent' })).code, 'INVALID_ARGS');
+});
+
+test('timeline pins and notifications carry working buttons', async () => {
+  const saved = await phone.config({ type: 'save', baseUrl: 'https://sync.example', password: PASSWORD, prefs: { pinsTasks: true, pinLeadMin: 10, habitTime: '09:00' } });
+  assert.ok(!saved.error, saved.error);
+  const { pins } = phone.timeline;
+  const due = new Date(Date.now() + 3 * 3600000);
+  const pad = (n) => String(n).padStart(2, '0');
+  const day = `${due.getFullYear()}-${pad(due.getMonth() + 1)}-${pad(due.getDate())}`;
+  const added = await act('add_task', { title: 'Pin me', due: day, time: `${pad(due.getHours())}:${pad(due.getMinutes())}` });
+  const pin = pins['sp-task-' + added.ops[0].entityId];
+  assert.ok(pin, 'a pin is added with the task');
+  assert.equal(pin.layout.title, 'Pin me');
+  assert.equal(new Date(pin.time).getTime(), Math.floor(due.getTime() / 60000) * 60000);
+  assert.equal(pin.reminders.length, 1);
+  assert.equal(Date.parse(pin.time) - Date.parse(pin.reminders[0].time), 600000);
+  assert.deepEqual(pin.actions.map((a) => a.action), ['complete_task', 'schedule_task', 'schedule_task', 'start_timer']);
+
+  // A button runs the same action the pin was built for.
+  const later = pin.actions[1];
+  const moved = await act(later.action, later.args);
+  assert.ok(moved.ops.length);
+  const newTime = new Date(phone.state().task[added.ops[0].entityId].dueWithTime);
+  assert.equal(newTime.getTime(), Math.floor(due.getTime() / 60000) * 60000 + 3600000);
+  assert.ok(Date.parse(pins['sp-task-' + added.ops[0].entityId].time) === newTime.getTime(), 'pin moves with the task');
+
+  const habitPin = Object.values(pins).find((p) => p.id.startsWith('sp-habits-'));
+  assert.ok(habitPin, 'a habit pin is added while habits are pending');
+  assert.ok(habitPin.actions.every((a) => a.action === 'check_habit'));
+  await act(habitPin.actions[0].action, habitPin.actions[0].args);
+
+  const done = pin.actions[0];
+  await act(done.action, done.args);
+  assert.equal(pins['sp-task-' + added.ops[0].entityId], undefined, 'a finished task loses its pin');
+
+  // Unchanged pins are not sent again.
+  const before = phone.timeline.deleted.length;
+  await act('list_tasks');
+  assert.equal(phone.timeline.deleted.length, before);
+
+  const n = await act('notify', { kind: 'tasks' });
+  assert.match(n.text, /Notification sent with \d+ button/);
+  const sent = phone.timeline.notifications.at(-1);
+  assert.equal(sent.layout.type, 'genericNotification');
+  assert.ok(sent.actions.length >= 1 && sent.actions.length <= 5);
+  assert.ok(sent.actions.every((a) => a.action === 'complete_task'));
+  const h = await act('notify', { kind: 'habits' });
+  assert.ok(/Notification sent|No habits/.test(h.text));
+  await phone.config({ type: 'save', baseUrl: 'https://sync.example', password: PASSWORD, prefs: {} });
 });
 
 test('sources return instances', async () => {
