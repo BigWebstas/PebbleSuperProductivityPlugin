@@ -1,7 +1,7 @@
 {
   "name": "super-productivity-plugin",
   "author": "BW",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "license": "GPL-3.0-only",
   "scripts": {
@@ -692,6 +692,37 @@
             "required": [
               "task",
               "minutes"
+            ],
+            "additionalProperties": false
+          },
+          "targets": [
+            "tasks/today"
+          ],
+          "destructive": false,
+          "requiresConfirmation": false,
+          "callerPermissions": [
+            "ChangeTasks"
+          ]
+        },
+        {
+          "name": "snooze_task",
+          "description": "Move a task's due time to a number of minutes from now (default 10).",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "task": {
+                "type": "string",
+                "description": "Task name (or part of it) or task id."
+              },
+              "minutes": {
+                "type": "number",
+                "description": "Minutes from now, 1 to 1440. Default 10.",
+                "minimum": 1,
+                "maximum": 1440
+              }
+            },
+            "required": [
+              "task"
             ],
             "additionalProperties": false
           },

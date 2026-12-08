@@ -45,6 +45,7 @@ reply lists them. Days accept `today`, `tomorrow`, a weekday, `+3d`, `+2w` or
 | `log_habit` | **habit**, amount, value, minutes, date |
 | `create_reminder` | **title**, due_iso, timezone, notify_before_ms, instanceId |
 | `create_note` | **text**, project |
+| `snooze_task` | **task**, minutes (default 10) |
 | `notify` | kind (`tasks` or `habits`) |
 | `sync` | |
 
@@ -61,7 +62,7 @@ reminder or note destination in the Pebble app.
 Turn on **Pins for timed tasks** in the settings and every unfinished task with
 a due time in the next 36 hours gets a timeline pin. Open the pin (or tap More
 on its reminder) for **Done**, **In 1 hour**, **Next day** and **Start timer**
-buttons. You can set the reminder to fire up to 30 minutes early. Set a **habit
+buttons. Snoozing counts from when you press the button, not from the due time. You can set the reminder to fire up to 30 minutes early. Set a **habit
 reminder time** to get a daily pin listing the habits still to do, with a
 **Check** button for each (up to 6).
 
@@ -70,7 +71,7 @@ for each task due today or overdue (up to 5), or **Check** for each pending
 habit. Call it from a watchapp, or any other place that can run plugin actions.
 
 Turn on **Notify me when a timed task is due** to get a notification with the
-same four buttons for each timed task that came due in the last 15 minutes
+same buttons, plus a **Snooze** button (5 to 30 minutes, set in the settings; 10 by default), for each timed task that came due in the last 15 minutes
 (at most 3 at a time, once per task). Nothing runs at the due time itself, so
 this fires on the plugin's next run, for example the next 60 second poll while
 a watchface is watching. The pin's own reminder still fires exactly on time.

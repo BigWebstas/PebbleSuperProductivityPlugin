@@ -477,6 +477,21 @@ var ACTIONS = [
     }
   },
   {
+    name: 'snooze_task', permission: WRITE,
+    description: 'Move a task\'s due time to a number of minutes from now (default 10).',
+    parameters: params({ task: TASK, minutes: num('Minutes from now, 1 to 1440. Default 10.', { minimum: 1, maximum: 1440 }) }, ['task']),
+    run: function (engine, a) {
+      var minutes = a.minutes === undefined ? 10 : Number(a.minutes);
+      if (!(minutes >= 1 && minutes <= 1440)) throw m.InputError('minutes must be between 1 and 1440');
+      // Whole minutes, as the app's time picker gives.
+      var at = Math.ceil((Date.now() + minutes * 60000) / 60000) * 60000;
+      var scheduled = ACTIONS.filter(function (x) { return x.name === 'schedule_task'; })[0]
+        .run(engine, { task: a.task, due: m.dayStr(new Date(at)), time: m.timeStr(at) });
+      scheduled.text = scheduled.text.replace(/^Scheduled/, 'Snoozed').replace(/ for .*/, ' for ' + minutes + ' minutes (until ' + m.timeStr(at) + ')');
+      return scheduled;
+    }
+  },
+  {
     name: 'start_timer', permission: WRITE,
     description: 'Start timing a task. A timer already running is stopped and its time saved.',
     parameters: params({ task: TASK }, ['task']),

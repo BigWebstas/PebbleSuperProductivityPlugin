@@ -220,14 +220,15 @@ test('timeline pins and notifications carry working buttons', async () => {
   assert.equal(new Date(pin.time).getTime(), Math.floor(due.getTime() / 60000) * 60000);
   assert.equal(pin.reminders.length, 1);
   assert.equal(Date.parse(pin.time) - Date.parse(pin.reminders[0].time), 600000);
-  assert.deepEqual(pin.actions.map((a) => a.action), ['complete_task', 'schedule_task', 'schedule_task', 'start_timer']);
+  assert.deepEqual(pin.actions.map((a) => a.action), ['complete_task', 'snooze_task', 'schedule_task', 'start_timer']);
 
   // A button runs the same action the pin was built for.
   const later = pin.actions[1];
   const moved = await act(later.action, later.args);
   assert.ok(moved.ops.length);
   const newTime = new Date(phone.state().task[added.ops[0].entityId].dueWithTime);
-  assert.equal(newTime.getTime(), Math.floor(due.getTime() / 60000) * 60000 + 3600000);
+  // "In 1 hour" counts from the press, not from the old due time.
+  assert.ok(Math.abs(newTime.getTime() - (Date.now() + 3600000)) < 120000);
   assert.ok(Date.parse(pins['sp-task-' + added.ops[0].entityId].time) === newTime.getTime(), 'pin moves with the task');
 
   const habitPin = Object.values(pins).find((p) => p.id.startsWith('sp-habits-'));
@@ -284,8 +285,19 @@ test('a task that comes due while the plugin runs notifies once, with buttons', 
   const sent = phone.timeline.notifications.filter((n) => n.layout.title === 'Just due');
   assert.equal(sent.length, 1);
   assert.equal(sent[0].layout.subtitle, 'Due now');
-  assert.deepEqual(sent[0].actions.map((a) => a.action), ['complete_task', 'schedule_task', 'schedule_task', 'start_timer']);
+  assert.deepEqual(sent[0].actions.map((a) => a.title), ['Done', 'Snooze 10 min', 'In 1 hour', 'Next day', 'Start timer']);
   assert.equal(sent[0].actions[0].args.task, recent);
+  // The snooze button reschedules from the moment it is pressed.
+  const snooze = sent[0].actions[1];
+  const snoozed = await act(snooze.action, snooze.args);
+  assert.match(snoozed.text, /^Snoozed ".*" for 10 minutes \(until \d\d:\d\d\)/);
+  assert.ok(Math.abs(phone.state().task[recent].dueWithTime - (Date.now() + 600000)) < 120000);
+  assert.equal((await phone.action('snooze_task', { task: recent, minutes: 0 })).code, 'INVALID_ARGS');
+  // The snoozed task is not due now, so it does not notify again.
+  assert.equal(phone.timeline.notifications.filter((n) => n.layout.title === 'Just due').length, 1);
+  await save({ notifyDue: true, snoozeMin: 0 });
+  await act('add_task', { title: 'No snooze', ...stamp(at(-120000)) });
+  assert.deepEqual(phone.timeline.notifications.filter((n) => n.layout.title === 'No snooze')[0].actions.map((a) => a.title), ['Done', 'In 1 hour', 'Next day', 'Start timer']);
   assert.ok(!phone.timeline.notifications.some((n) => ['Later today', 'Long overdue'].includes(n.layout.title)));
   // Running again does not repeat it.
   await act('list_tasks');

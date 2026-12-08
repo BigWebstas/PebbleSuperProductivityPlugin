@@ -30,17 +30,19 @@ function button(title, action, args) {
   return { title: clip(title, 24), type: 'pluginAction', action: action, args: args };
 }
 
-function taskButtons(t) {
+function taskButtons(t, snoozeMin) {
   var due = t.dueWithTime;
-  var later = due + 3600000;
   var next = new Date(due);
   next.setDate(next.getDate() + 1);
-  return [
+  var buttons = [
     button('Done', 'complete_task', { task: t.id }),
-    button('In 1 hour', 'schedule_task', { task: t.id, due: m.dayStr(new Date(later)), time: m.timeStr(later) }),
+    // Counted from when the button is pressed, not from the due time.
+    button('In 1 hour', 'snooze_task', { task: t.id, minutes: 60 }),
     button('Next day', 'schedule_task', { task: t.id, due: m.dayStr(next), time: m.timeStr(next.getTime()) }),
     button('Start timer', 'start_timer', { task: t.id })
   ];
+  if (snoozeMin) buttons.splice(1, 0, button('Snooze ' + snoozeMin + ' min', 'snooze_task', { task: t.id, minutes: snoozeMin }));
+  return buttons;
 }
 
 function taskPin(state, t, leadMs, now) {
@@ -131,7 +133,7 @@ function readKnown(storage) {
 // Inserts new or changed pins and deletes ones that no longer apply.
 // host: { insert(pin), remove(id) }.
 function syncPins(host, storage, state, prefs, now) {
-  if (prefs.notifyDue) notifyDue(host, storage, state, now);
+  if (prefs.notifyDue) notifyDue(host, storage, state, now, prefs.snoozeMin === undefined ? 10 : prefs.snoozeMin);
   var known = readKnown(storage);
   if (!Object.keys(known).length && !prefs.pinsTasks && !prefs.habitTime) return { inserted: 0, removed: 0 };
   var desired = desiredPins(state, prefs, now);
@@ -158,7 +160,7 @@ function syncPins(host, storage, state, prefs, now) {
 // Notifies once for each timed task that came due in the last 15 minutes, with
 // the same buttons as its pin. Nothing runs at the due time itself, so this
 // fires the next time the plugin runs; older ones are left to the pin.
-function notifyDue(host, storage, state, now) {
+function notifyDue(host, storage, state, now, snoozeMin) {
   var seen;
   try { seen = JSON.parse(storage.getItem(NOTIFIED_KEY)) || {}; } catch (e) { seen = {}; }
   var open = {};
@@ -177,7 +179,7 @@ function notifyDue(host, storage, state, now) {
     if (i >= MAX_DUE_NOTIFICATIONS) return;
     host.notify({
       layout: { type: 'genericNotification', title: clip(t.title, 60), subtitle: 'Due now', body: m.projectName(state, t) || undefined, tinyIcon: ICON_REMINDER },
-      actions: taskButtons(t)
+      actions: taskButtons(t, snoozeMin)
     });
   });
   storage.setItem(NOTIFIED_KEY, JSON.stringify(next));
