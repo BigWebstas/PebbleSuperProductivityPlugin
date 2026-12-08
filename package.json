@@ -1,7 +1,7 @@
 {
   "name": "super-productivity-plugin",
   "author": "BW",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "license": "GPL-3.0-only",
   "scripts": {

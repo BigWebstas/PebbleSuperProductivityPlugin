@@ -136,7 +136,7 @@ Pebble.registerConfigHandler(async function (message, respond) {
     if (message.type === 'save') {
       await saveSettings(message);
       // New settings: send every pin again.
-      localStorage.removeItem(pins.PINS_KEY);
+      pins.resendAll(localStorage);
     }
     else if (message.type === 'forget') {
       await engineLib.resetCache(env());

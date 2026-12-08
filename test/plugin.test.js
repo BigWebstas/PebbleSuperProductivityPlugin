@@ -309,6 +309,46 @@ test('a task that comes due while the plugin runs notifies once, with buttons', 
   assert.ok(!phone.timeline.notifications.some((n) => n.layout.title === 'Quiet'));
 });
 
+test('voice quick-add pin and running-timer pin', async () => {
+  const save = (prefs) => phone.config({ type: 'save', baseUrl: 'https://sync.example', password: PASSWORD, prefs });
+  const { pins } = phone.timeline;
+  await save({ quickAdd: true, quickReplies: 'Call back, Buy milk' });
+  await act('list_tasks');
+  const quick = Object.values(pins).find((p) => p.id.startsWith('sp-quickadd-'));
+  assert.ok(quick, 'quick-add pin');
+  assert.deepEqual(quick.actions.map((x) => x.title), ['Speak a task', 'Speak for tomorrow']);
+  assert.deepEqual(quick.actions[0].replies, ['Call back', 'Buy milk']);
+  // The app puts what was said in the arg the button names.
+  const speak = (button, said) => act(button.action, { ...button.args, [button.inputArg]: said });
+  await speak(quick.actions[0], 'Voice test task');
+  assert.equal(Object.values(phone.state().task).filter((t) => t.title === 'Voice test task').length, 1);
+  await speak(quick.actions[1], 'Voice tomorrow task');
+  assert.equal(Object.values(phone.state().task).find((t) => t.title === 'Voice tomorrow task').dueDay, desk.day(1));
+
+  // A timer shows as a pin until it is stopped.
+  await act('add_task', { title: 'Timed work' });
+  await act('start_timer', { task: 'Timed work' });
+  const timer = JSON.parse(phone.local.getItem('sp_timer'));
+  assert.equal(pins['sp-timer'].layout.title, 'Timing: Timed work');
+  assert.equal(pins['sp-timer'].duration, 720);
+  assert.deepEqual(pins['sp-timer'].actions.map((x) => x.action), ['stop_timer', 'complete_task', 'add_task', 'add_task']);
+  phone.local.setItem('sp_timer', JSON.stringify({ ...timer, since: Date.now() - 90000 }));
+  // Done on the pin finishes the task and saves the time.
+  const done = pins['sp-timer'].actions[1];
+  const finished = await act(done.action, done.args);
+  assert.match(finished.text, /timer stopped/);
+  const logged = finished.ops.find((o) => o.actionType === '[TimeTracking] Sync time spent');
+  assert.ok(logged && Math.abs(logged.data.duration - 90000) < 5000);
+  assert.equal(phone.local.getItem('sp_timer'), null);
+  assert.equal(pins['sp-timer'], undefined, 'the pin goes with the timer');
+
+  // Turning a pin type off removes the pins it made.
+  await save({});
+  await phone.config({ type: 'sync' }); // the settings page syncs right after saving
+  assert.equal(Object.values(pins).filter((p) => p.id.startsWith('sp-quickadd-')).length, 0);
+  assert.equal((await phone.action('stop_timer')).text, 'No timer is running');
+});
+
 test('sources return instances', async () => {
   const today = await phone.source('tasks', 'today');
   assert.ok(today.instances.some((i) => i.properties.name.shortText.text === 'From desktop'));

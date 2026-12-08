@@ -17,6 +17,9 @@ var HABIT_BUTTONS = 6;
 var ICON_REMINDER = 'system://images/NOTIFICATION_REMINDER';
 var ICON_GENERIC = 'system://images/NOTIFICATION_GENERIC';
 var PINS_KEY = 'sp_pins';
+var TIMER_KEY = 'sp_timer'; // written by start_timer in actions.js
+var ICON_TIMER = 'system://images/ALARM_CLOCK';
+var TIMER_PIN_MINUTES = 720;
 var NOTIFIED_KEY = 'sp_notified';
 var DUE_WINDOW_MS = 15 * 60000;
 var MAX_DUE_NOTIFICATIONS = 3;
@@ -26,8 +29,28 @@ function clip(s, n) {
   return s.length > n ? s.slice(0, n - 1) + '…' : s;
 }
 
-function button(title, action, args) {
-  return { title: clip(title, 24), type: 'pluginAction', action: action, args: args };
+// input: { arg, replies } asks for dictation (or a canned reply), which the
+// app puts in args[arg].
+function button(title, action, args, input) {
+  var b = { title: clip(title, 24), type: 'pluginAction', action: action, args: args };
+  if (input) {
+    b.inputArg = input.arg;
+    if (input.replies && input.replies.length) b.replies = input.replies;
+  }
+  return b;
+}
+
+function parseReplies(text) {
+  return String(text || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 6)
+    .map(function (s) { return clip(s, 40); });
+}
+
+// Say or pick a title; goes to the default project with the default tags.
+function voiceButtons(prefs) {
+  return [
+    button('Speak a task', 'add_task', {}, { arg: 'title', replies: parseReplies(prefs.quickReplies) }),
+    button('Speak for tomorrow', 'add_task', { due: 'tomorrow' }, { arg: 'title' })
+  ];
 }
 
 function taskButtons(t, snoozeMin) {
@@ -107,8 +130,51 @@ function habitPin(state, prefs, now) {
   return pin;
 }
 
-function desiredPins(state, prefs, now) {
+// A pin for the timer started with start_timer. It spans the next 12 hours so
+// the timeline shows it as happening now. Its time does not tick: the plugin
+// only runs now and then.
+function timerPin(state, timer, prefs) {
+  var t = timer && state.task[timer.taskId];
+  if (!t) return null;
+  var actions = [button('Stop & save', 'stop_timer', {}), button('Done', 'complete_task', { task: t.id })];
+  if (prefs.quickAdd) actions = actions.concat(voiceButtons(prefs));
+  return {
+    id: 'sp-timer',
+    time: new Date(timer.since).toISOString(),
+    duration: TIMER_PIN_MINUTES,
+    layout: {
+      type: 'genericPin',
+      title: clip('Timing: ' + t.title, 60),
+      subtitle: m.projectName(state, t) || undefined,
+      body: 'Started ' + m.timeStr(timer.since) + '. Stop to save the time to the task.',
+      tinyIcon: ICON_TIMER
+    },
+    actions: actions
+  };
+}
+
+// A pin that lasts the day, with buttons that take dictation to add a task.
+function quickAddPin(prefs, now) {
+  var end = new Date(now);
+  end.setHours(23, 59, 0, 0);
+  return {
+    id: 'sp-quickadd-' + store.todayStr(),
+    time: end.toISOString(),
+    layout: { type: 'genericPin', title: 'Add a task', subtitle: 'Open and speak', tinyIcon: ICON_GENERIC },
+    actions: voiceButtons(prefs)
+  };
+}
+
+function desiredPins(state, prefs, now, timer) {
   var pins = {};
+  if (prefs.pinTimer !== false) {
+    var running = timerPin(state, timer, prefs);
+    if (running) pins[running.id] = running;
+  }
+  if (prefs.quickAdd) {
+    var add = quickAddPin(prefs, now);
+    pins[add.id] = add;
+  }
   if (prefs.pinsTasks) {
     dueTasks(state, now).slice(0, MAX_TASK_PINS).forEach(function (t) {
       var pin = taskPin(state, t, (prefs.pinLeadMin || 0) * 60000, now);
@@ -135,8 +201,10 @@ function readKnown(storage) {
 function syncPins(host, storage, state, prefs, now) {
   if (prefs.notifyDue) notifyDue(host, storage, state, now, prefs.snoozeMin === undefined ? 10 : prefs.snoozeMin);
   var known = readKnown(storage);
-  if (!Object.keys(known).length && !prefs.pinsTasks && !prefs.habitTime) return { inserted: 0, removed: 0 };
-  var desired = desiredPins(state, prefs, now);
+  var timer = null;
+  try { timer = JSON.parse(storage.getItem(TIMER_KEY)); } catch (e) { timer = null; }
+  if (!Object.keys(known).length && !prefs.pinsTasks && !prefs.habitTime && !prefs.quickAdd && !timer) return { inserted: 0, removed: 0 };
+  var desired = desiredPins(state, prefs, now, timer);
   var next = {};
   var inserted = 0;
   var removed = 0;
@@ -185,6 +253,14 @@ function notifyDue(host, storage, state, now, snoozeMin) {
   storage.setItem(NOTIFIED_KEY, JSON.stringify(next));
 }
 
+// After settings change: send every pin again, and still delete ones that are
+// no longer wanted.
+function resendAll(storage) {
+  var known = readKnown(storage);
+  Object.keys(known).forEach(function (id) { known[id] = ''; });
+  storage.setItem(PINS_KEY, JSON.stringify(known));
+}
+
 // A notification with its buttons on it. kind: tasks | habits.
 function notification(state, kind, now) {
   var buttons, lines, title;
@@ -212,4 +288,4 @@ function notification(state, kind, now) {
   };
 }
 
-module.exports = { notifyDue: notifyDue, NOTIFIED_KEY: NOTIFIED_KEY, desiredPins: desiredPins, syncPins: syncPins, notification: notification, PINS_KEY: PINS_KEY };
+module.exports = { resendAll: resendAll, notifyDue: notifyDue, NOTIFIED_KEY: NOTIFIED_KEY, desiredPins: desiredPins, syncPins: syncPins, notification: notification, PINS_KEY: PINS_KEY };

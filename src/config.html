@@ -50,6 +50,10 @@
   <legend>Pebble timeline</legend>
   <label class="check"><input id="pinsTasks" type="checkbox"> Pins for timed tasks, with Done, In 1 hour, Next day and Start timer buttons</label>
   <label class="check"><input id="notifyDue" type="checkbox"> Notify me when a timed task is due, with the same buttons</label>
+  <label class="check"><input id="pinTimer" type="checkbox"> Pin for the running timer, with Stop &amp; save and Done buttons</label>
+  <label class="check"><input id="quickAdd" type="checkbox"> "Add a task" pin with voice buttons</label>
+  <label for="quickReplies">Quick replies for the voice button (comma separated, optional)</label>
+  <input id="quickReplies" type="text" placeholder="Call back, Buy milk">
   <label for="snooze">Snooze button on due notifications</label>
   <select id="snooze"><option value="0">None</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option></select>
   <label for="lead">Remind me before the due time</label>
@@ -124,6 +128,9 @@
     el('priority').value = info.prefs.defaultPriority || 0;
     el('pinsTasks').checked = !!info.prefs.pinsTasks;
     el('notifyDue').checked = !!info.prefs.notifyDue;
+    el('pinTimer').checked = info.prefs.pinTimer !== false;
+    el('quickAdd').checked = !!info.prefs.quickAdd;
+    el('quickReplies').value = info.prefs.quickReplies || '';
     el('snooze').value = info.prefs.snoozeMin === undefined ? 10 : info.prefs.snoozeMin;
     el('lead').value = info.prefs.pinLeadMin || 0;
     el('habitTime').value = info.prefs.habitTime || '';
@@ -179,6 +186,9 @@
         defaultPriority: Number(el('priority').value) || 0,
         pinsTasks: el('pinsTasks').checked,
         notifyDue: el('notifyDue').checked,
+        pinTimer: el('pinTimer').checked,
+        quickAdd: el('quickAdd').checked,
+        quickReplies: el('quickReplies').value,
         snoozeMin: Number(el('snooze').value),
         pinLeadMin: Number(el('lead').value) || 0,
         habitTime: el('habitTime').value,

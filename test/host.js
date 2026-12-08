@@ -115,6 +115,8 @@ function createPhone(server, crypto) {
       if (a.type !== 'pluginAction' || typeof a.title !== 'string' || !a.title) throw new Error('bad action ' + JSON.stringify(a));
       if (!KNOWN_ACTIONS.includes(a.action)) throw new Error('unknown plugin action ' + a.action);
       if (a.args === null || typeof a.args !== 'object' || Array.isArray(a.args)) throw new Error('args must be an object');
+      if (a.inputArg !== undefined && (typeof a.inputArg !== 'string' || !a.inputArg || a.inputArg in a.args)) throw new Error('bad inputArg');
+      if (a.replies !== undefined && !(Array.isArray(a.replies) && a.replies.every((r) => typeof r === 'string'))) throw new Error('bad replies');
     }
   }
   function parse(value) {
@@ -134,6 +136,7 @@ function createPhone(server, crypto) {
           const pin = parse(value);
           if (typeof pin.id !== 'string' || Number.isNaN(Date.parse(pin.time))) throw new Error('bad pin id/time');
           checkLayout(pin.layout, ['genericPin']);
+          if (pin.duration !== undefined && !Number.isInteger(pin.duration)) throw new Error('duration must be whole minutes');
           checkActions(pin.actions);
           for (const r of pin.reminders || []) {
             if (Number.isNaN(Date.parse(r.time))) throw new Error('bad reminder time');

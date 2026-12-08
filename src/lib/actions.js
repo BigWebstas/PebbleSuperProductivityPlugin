@@ -341,7 +341,19 @@ var ACTIONS = [
     name: 'complete_task', permission: WRITE,
     description: 'Mark a task done.',
     parameters: params({ task: TASK }, ['task']),
-    run: function (engine, a) { return setDone(engine, a, true); }
+    run: function (engine, a, storage) {
+      var r = setDone(engine, a, true);
+      // Finishing the task being timed saves its time.
+      var timer = JSON.parse(storage.getItem(TIMER_KEY) || 'null');
+      var t = m.findTask(engine.state, a.task);
+      if (r.changes && timer && timer.taskId === t.id) {
+        var stopped = stopTimer(engine, storage);
+        if (stopped && stopped.change) r.changes.unshift(stopped.change);
+        r.text += ' (timer stopped)';
+        r.after = function () { storage.removeItem(TIMER_KEY); };
+      }
+      return r;
+    }
   },
   {
     name: 'reopen_task', permission: WRITE,

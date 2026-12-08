@@ -70,6 +70,18 @@ The `notify` action shows a notification with buttons straight away: **Done**
 for each task due today or overdue (up to 5), or **Check** for each pending
 habit. Call it from a watchapp, or any other place that can run plugin actions.
 
+**Running timer.** While a timer started with `start_timer` is running, a pin
+shows the task and the start time, with **Stop & save** and **Done** buttons
+(Done also saves the time). It only knows timers started from this plugin,
+because Super Productivity doesn't sync which task is being tracked. The pin
+shows when the timer started, not a ticking clock.
+
+**Voice quick-add.** Turn on the "Add a task" pin for a pin with **Speak a
+task** and **Speak for tomorrow** buttons. Dictate a title, or pick one of the
+quick replies you list in the settings, and it is added with your default
+project, tags and priority. The pin sits at 23:59 each day, so it is near the
+end of the day's timeline.
+
 Turn on **Notify me when a timed task is due** to get a notification with the
 same buttons, plus a **Snooze** button (5 to 30 minutes, set in the settings; 10 by default), for each timed task that came due in the last 15 minutes
 (at most 3 at a time, once per task). Nothing runs at the due time itself, so
